@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Compte à Rebours - Objectifs</title>
+    <!-- Importation de Tailwind CSS pour le style rapide -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Importation de la police Google Space Grotesk pour un style Tech/Minimaliste -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            /* Crucial : Empêche les chiffres de trembler horizontalement lors du défilement des millisecondes */
+            font-variant-numeric: tabular-nums;
+            background-color: #09090b; /* Zinc 950 */
+        }
+        
+        /* Masquer la barre de défilement pour les filtres sur mobile */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Effet de lueur en arrière-plan */
+        .glow-bg {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 800px;
+            height: 800px;
+            border-radius: 50%;
+            filter: blur(120px);
+            z-index: 0;
+            pointer-events: none;
+            transition: background-color 1.5s ease-in-out;
+        }
+    </style>
+</head>
+<body id="app-body" class="text-slate-50 min-h-screen flex flex-col items-center justify-center overflow-hidden relative transition-colors duration-1000">
+    
+    <!-- Lueur bleue pour la phase 1 (16 ans) -->
+    <div id="bg-glow" class="glow-bg bg-blue-600/15"></div>
+
+    <!-- Canvas d'arrière-plan pour l'effet réseau de particules (constellation) -->
+    <canvas id="particle-canvas" class="absolute inset-0 pointer-events-none z-0 w-full h-full"></canvas>
+
+    <div class="absolute top-6 z-20 w-full flex justify-center px-4">
+        <div class="flex bg-white/5 p-1.5 rounded-full border border-white/10 backdrop-blur-md overflow-x-auto max-w-full no-scrollbar shadow-2xl">
+            <button class="mode-btn px-5 py-2 rounded-full bg-white/20 text-white text-sm font-medium transition-all whitespace-nowrap shadow-md" data-mode="all">
+                Détaillé (J/H/M/S/Ms)
+            </button>
+            <button class="mode-btn px-5 py-2 rounded-full text-white/50 hover:text-white hover:bg-white/5 text-sm font-medium transition-all whitespace-nowrap" data-mode="days">
+                Jours purs
+            </button>
+            <button class="mode-btn px-5 py-2 rounded-full text-white/50 hover:text-white hover:bg-white/5 text-sm font-medium transition-all whitespace-nowrap" data-mode="hours">
+                Heures pures
+            </button>
+            <button class="mode-btn px-5 py-2 rounded-full text-white/50 hover:text-white hover:bg-white/5 text-sm font-medium transition-all whitespace-nowrap" data-mode="mins">
+                Minutes pures
+            </button>
+            <button class="mode-btn px-5 py-2 rounded-full text-white/50 hover:text-white hover:bg-white/5 text-sm font-medium transition-all whitespace-nowrap" data-mode="secs">
+                Secondes pures
+            </button>
+        </div>
+    </div>
+
+    <div class="relative z-10 w-full max-w-6xl px-4 flex flex-col items-center justify-center transition-all duration-1000 h-[70vh]">
+        
+        <!-- Conteneur Timer 16 Ans (A1) -->
+        <div id="timer16-wrapper" class="flex flex-col items-center transition-all duration-1000 transform scale-100 opacity-100 z-20">
+            <div id="badge-16" class="mb-6 px-4 py-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 text-blue-400 text-xs md:text-sm tracking-[0.2em] uppercase font-semibold transition-all duration-500 shadow-[0_0_15px_rgba(59,130,246,0.2)]">
+                Objectif Moto : 16 Ans (Permis A1)
+            </div>
+            <div id="display-16" class="timer-display w-full flex justify-center">
+                <!-- Rendu injecté par JavaScript -->
+            </div>
+        </div>
+
+        <!-- Conteneur Timer 18 Ans (B) - Réduit et transparent au départ -->
+        <div id="timer18-wrapper" class="flex flex-col items-center transition-all duration-1000 transform scale-75 opacity-40 mt-12 z-10">
+            <div id="badge-18" class="mb-6 px-4 py-1.5 rounded-full border border-slate-500/30 bg-slate-500/10 text-slate-400 text-xs md:text-sm tracking-[0.2em] uppercase font-semibold transition-all duration-500">
+                Objectif Voiture : 18 Ans (Permis B)
+            </div>
+            <div id="display-18" class="timer-display w-full flex justify-center">
+                <!-- Rendu injecté par JavaScript -->
+            </div>
+        </div>
+        
+    </div>
+
+    <button id="dev-test-btn" class="absolute bottom-4 right-4 opacity-10 hover:opacity-100 text-[10px] text-white/50 transition-opacity uppercase tracking-widest border border-white/20 px-2 py-1 rounded">
+        [Dev] Forcer 16 Ans
+    </button>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Cibles : Tes dates d'anniversaire (15 décembre)
+            let date16 = new Date('2026-12-15T00:00:00').getTime();
+            const date18 = new Date('2028-12-15T00:00:00').getTime();
+            
+            let currentMode = 'all';
+            let phase2Actived = false;
+
+            // Configuration de l'effet constellation
+            const canvas = document.getElementById('particle-canvas');
+            const ctx = canvas.getContext('2d');
+            let particles = [];
+            // Couleur initiale en bleu électrique (R:59, G:130, B:246)
+            let particleColor = { r: 59, g: 130, b: 246 };
+            
+            // Ajustement dynamique du canvas aux dimensions de l'écran
+            function resizeCanvas() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+                initParticles();
+            }
+
+            // Structure d'une particule individuelle
+            class Particle {
+                constructor() {
+                    this.x = Math.random() * canvas.width;
+                    this.y = Math.random() * canvas.height;
+                    // Vitesse aléatoire mais douce
+                    this.vx = (Math.random() - 0.5) * 0.5;
+                    this.vy = (Math.random() - 0.5) * 0.5;
+                    this.radius = Math.random() * 1.5 + 1;
+                }
+                update() {
+                    this.x += this.vx;
+                    this.y += this.vy;
+                    // Rebond sur les bords de l'écran
+                    if (this.x < 0 || this.x > canvas.width) this.vx *= -1;
+                    if (this.y < 0 || this.y > canvas.height) this.vy *= -1;
+                }
+                draw() {
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(${particleColor.r}, ${particleColor.g}, ${particleColor.b}, 0.5)`;
+                    ctx.fill();
+                }
+            }
+
+            // Génération de la liste des particules selon la surface de l'écran
+            function initParticles() {
+                particles = [];
+                const density = (canvas.width * canvas.height) / 11000;
+                // Entre 35 et 100 particules selon le processeur de l'appareil
+                const particleCount = Math.min(Math.max(density, 35), 100);
+                for (let i = 0; i < particleCount; i++) {
+                    particles.push(new Particle());
+                }
+            }
+
+            window.addEventListener('resize', resizeCanvas);
+            resizeCanvas();
+
+            // Rendu des liaisons (lignes) entre les particules proches
+            function drawConnections() {
+                const maxDistance = 115;
+                for (let i = 0; i < particles.length; i++) {
+                    for (let j = i + 1; j < particles.length; j++) {
+                        const dx = particles[i].x - particles[j].x;
+                        const dy = particles[i].y - particles[j].y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+                        // Si les particules sont proches, on trace une ligne transparente
+                        if (dist < maxDistance) {
+                            const alpha = (1 - dist / maxDistance) * 0.15;
+                            ctx.strokeStyle = `rgba(${particleColor.r}, ${particleColor.g}, ${particleColor.b}, ${alpha})`;
+                            ctx.lineWidth = 0.7;
+                            ctx.beginPath();
+                            ctx.moveTo(particles[i].x, particles[i].y);
+                            ctx.lineTo(particles[j].x, particles[j].y);
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+
+            // Mise à jour de l'animation à chaque frame
+            function animateParticles() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                particles.forEach(p => {
+                    p.update();
+                    p.draw();
+                });
+                drawConnections();
+            }
+
+            const buttons = document.querySelectorAll('.mode-btn');
+            buttons.forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    // Reset tous les boutons
+                    buttons.forEach(b => {
+                        b.classList.remove('bg-white/20', 'text-white', 'shadow-md');
+                        b.classList.add('text-white/50', 'hover:text-white', 'hover:bg-white/5');
+                    });
+                    // Activer le bouton cliqué
+                    const clicked = e.target;
+                    clicked.classList.add('bg-white/20', 'text-white', 'shadow-md');
+                    clicked.classList.remove('text-white/50', 'hover:text-white', 'hover:bg-white/5');
+                    
+                    // Mettre à jour le mode d'affichage
+                    currentMode = clicked.dataset.mode;
+                });
+            });
+
+            function renderDetailed(diff, colorClass) {
+                if (diff < 0) diff = 0;
+                
+                // Calculs mathématiques
+                const d = Math.floor(diff / 86400000);
+                const h = Math.floor((diff % 86400000) / 3600000);
+                const m = Math.floor((diff % 3600000) / 60000);
+                const s = Math.floor((diff % 60000) / 1000);
+                const ms = Math.floor(diff % 1000);
+
+                return `
+                    <div class="flex flex-wrap items-baseline justify-center gap-1 md:gap-3 w-full">
+                        <div class="flex flex-col items-center min-w-[60px] md:min-w-[100px]">
+                            <span class="text-4xl md:text-7xl lg:text-8xl font-bold tracking-tighter">${d}</span>
+                            <span class="text-[10px] md:text-xs uppercase tracking-[0.2em] opacity-40 mt-2">Jours</span>
+                        </div>
+                        <span class="text-3xl md:text-6xl opacity-20 font-light mb-6 md:mb-8">:</span>
+                        
+                        <div class="flex flex-col items-center min-w-[60px] md:min-w-[100px]">
+                            <span class="text-4xl md:text-7xl lg:text-8xl font-bold tracking-tighter">${h.toString().padStart(2, '0')}</span>
+                            <span class="text-[10px] md:text-xs uppercase tracking-[0.2em] opacity-40 mt-2">Hrs</span>
+                        </div>
+                        <span class="text-3xl md:text-6xl opacity-20 font-light mb-6 md:mb-8">:</span>
+                        
+                        <div class="flex flex-col items-center min-w-[60px] md:min-w-[100px]">
+                            <span class="text-4xl md:text-7xl lg:text-8xl font-bold tracking-tighter">${m.toString().padStart(2, '0')}</span>
+                            <span class="text-[10px] md:text-xs uppercase tracking-[0.2em] opacity-40 mt-2">Min</span>
+                        </div>
+                        <span class="text-3xl md:text-6xl opacity-20 font-light mb-6 md:mb-8">:</span>
+                        
+                        <div class="flex flex-col items-center min-w-[60px] md:min-w-[100px]">
+                            <span class="text-4xl md:text-7xl lg:text-8xl font-bold tracking-tighter">${s.toString().padStart(2, '0')}</span>
+                            <span class="text-[10px] md:text-xs uppercase tracking-[0.2em] opacity-40 mt-2">Sec</span>
+                        </div>
+                        <span class="text-3xl md:text-6xl opacity-20 font-light mb-6 md:mb-8">.</span>
+                        
+                        <div class="flex flex-col items-center min-w-[80px] md:min-w-[130px]">
+                            <span class="text-4xl md:text-7xl lg:text-8xl font-semibold tracking-tighter ${colorClass}">${ms.toString().padStart(3, '0')}</span>
+                            <span class="text-[10px] md:text-xs uppercase tracking-[0.2em] opacity-60 mt-2 ${colorClass}">Ms</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            function renderSingleUnit(diff, unit, colorClass) {
+                if (diff < 0) diff = 0;
+                
+                let val, label;
+                if (unit === 'days') { val = (diff / 86400000).toFixed(6); label = "Jours restants"; }
+                else if (unit === 'hours') { val = (diff / 3600000).toFixed(5); label = "Heures restantes"; }
+                else if (unit === 'mins') { val = (diff / 60000).toFixed(3); label = "Minutes restantes"; }
+                else if (unit === 'secs') { val = (diff / 1000).toFixed(3); label = "Secondes restantes"; }
+
+                const parts = val.toString().split('.');
+                const intPart = parts[0];
+                const decPart = parts[1];
+
+                return `
+                    <div class="flex flex-col items-center justify-center">
+                        <div class="flex items-baseline justify-center">
+                            <span class="text-6xl md:text-9xl lg:text-[10rem] font-bold tracking-tighter">${intPart}</span>
+                            <span class="text-3xl md:text-6xl lg:text-[7rem] font-medium tracking-tighter ${colorClass}">.${decPart}</span>
+                        </div>
+                        <span class="text-sm md:text-lg uppercase tracking-[0.3em] opacity-40 mt-6">${label}</span>
+                    </div>
+                `;
+            }
+
+            function triggerPhase2() {
+                phase2Actived = true;
+                
+                // Transition des particules vers le violet (Permis B1/B)
+                particleColor = { r: 168, g: 85, b: 247 };
+                
+                const glow = document.getElementById('bg-glow');
+                const wrap16 = document.getElementById('timer16-wrapper');
+                const wrap18 = document.getElementById('timer18-wrapper');
+                const badge16 = document.getElementById('badge-16');
+                const badge18 = document.getElementById('badge-18');
+                
+                // Modification du thème (du Bleu 16ans vers le Violet 18ans)
+                glow.classList.replace('bg-blue-600/15', 'bg-purple-600/20');
+                
+                // Réduction et validation du timer 16 ans
+                wrap16.classList.replace('scale-100', 'scale-[0.6]');
+                wrap16.classList.replace('opacity-100', 'opacity-30');
+                wrap16.classList.add('-translate-y-16'); // Le fait monter un peu
+                
+                // Mise à jour visuelle du badge 16 ans
+                badge16.innerHTML = "✓ 16 ANS ATTEINTS - PERMIS A1 DÉBLOQUÉ";
+                badge16.classList.replace('text-blue-400', 'text-emerald-400');
+                badge16.classList.replace('border-blue-500/30', 'border-emerald-500/30');
+                badge16.classList.replace('bg-blue-500/10', 'bg-emerald-500/10');
+                badge16.classList.replace('shadow-[0_0_15px_rgba(59,130,246,0.2)]', 'shadow-none');
+                
+                // Agrandissement et mise en avant du timer 18 ans
+                wrap18.classList.replace('scale-75', 'scale-100');
+                wrap18.classList.replace('opacity-40', 'opacity-100');
+                wrap18.classList.replace('mt-12', 'mt-4');
+                
+                // Mise à jour visuelle du badge 18 ans
+                badge18.innerHTML = "Objectif Principal : Permis B (18 Ans)";
+                badge18.classList.replace('text-slate-400', 'text-purple-400');
+                badge18.classList.replace('border-slate-500/30', 'border-purple-500/30');
+                badge18.classList.replace('bg-slate-500/10', 'bg-purple-500/10');
+                badge18.classList.add('shadow-[0_0_20px_rgba(168,85,247,0.2)]');
+            }
+
+            function gameLoop() {
+                const now = Date.now();
+                const diff16 = date16 - now;
+                const diff18 = date18 - now;
+
+                // Animation de l'effet constellation
+                animateParticles();
+
+                // Vérification du passage du seuil des 16 ans
+                if (diff16 <= 0 && !phase2Actived) {
+                    triggerPhase2();
+                }
+
+                // Récupération des conteneurs
+                const disp16 = document.getElementById('display-16');
+                const disp18 = document.getElementById('display-18');
+
+                // Rendu Phase 1 (Avant 16 ans)
+                if (!phase2Actived) {
+                    disp16.innerHTML = currentMode === 'all' ? renderDetailed(diff16, 'text-blue-400') : renderSingleUnit(diff16, currentMode, 'text-blue-400');
+                    disp18.innerHTML = currentMode === 'all' ? renderDetailed(diff18, 'text-slate-500') : renderSingleUnit(diff18, currentMode, 'text-slate-500');
+                } 
+                // Rendu Phase 2 (Après 16 ans)
+                else {
+                    // On bloque le timer 16 à zéro (diff = 0) en vert
+                    disp16.innerHTML = currentMode === 'all' ? renderDetailed(0, 'text-emerald-500') : renderSingleUnit(0, currentMode, 'text-emerald-500');
+                    // Le timer 18 devient le principal en violet
+                    disp18.innerHTML = currentMode === 'all' ? renderDetailed(diff18, 'text-purple-400') : renderSingleUnit(diff18, currentMode, 'text-purple-400');
+                }
+
+                // Relance la boucle à la prochaine frame
+                requestAnimationFrame(gameLoop);
+            }
+
+            // Bouton secret pour simuler l'anniversaire des 16 ans
+            document.getElementById('dev-test-btn').addEventListener('click', () => {
+                // On triche sur la date cible pour la mettre dans le passé (il y a 1 seconde)
+                date16 = Date.now() - 1000; 
+            });
+
+            // Lancement du moteur
+            requestAnimationFrame(gameLoop);
+        });
+    </script>
+</body>
+</html>
